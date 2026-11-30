@@ -2,7 +2,7 @@ import { Inject, inject, Injectable } from '@angular/core';
 import { Observable, of, BehaviorSubject, throwError, Subject } from 'rxjs';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { catchError, tap, map, take } from 'rxjs/operators'
-import { ProductModel } from '../../../utilities/models/product';
+import { ProductModel, ProductApiRow } from '../../../utilities/models/product';
 import { environment } from '../../../../environments/environment';
 import { Category } from '../../../utilities/models/category';
 import { ProductCreateModel } from '../../models/productNew';
@@ -20,9 +20,23 @@ const httpOptions = {
 @Injectable({
   providedIn: 'root'
 })
-export class ProductsService extends ApiService<ProductModel> {
+export class ProductsService extends ApiService<ProductApiRow> {
 private _http = inject(HttpClient);
 protected path = '/api/Product';
+private toProduct(row: ProductApiRow): ProductModel {
+  return {
+    productId: row.productId,
+    productName: row.productName,
+    categoryId: row.categoryID,     // rename
+    supplierId: row.supplierID,     // rename
+    quantityPerUnit: row.quantityPerUnit,
+    unitPrice: row.unitPrice,
+    unitsInStock: row.unitsInStock,
+    unitsOnOrder: row.unitsOnOrder,
+    reorderLevel: row.reorderLevel,
+    discontinued: row.discontinued,
+  };
+}
 /**
  * HOW THE PRODUCTS TABLE KNOWS TO RELOAD
  *
@@ -36,13 +50,18 @@ protected path = '/api/Product';
 private refreshSource = new Subject<void>();      // the microphone (send signals)
 refresh$ = this.refreshSource.asObservable();     // the radio (listen only)
 
-  url:string = this.baseUrl + '/api';
-  noapiurl:string = this.baseUrl;
-  errorMessage:string = '';
+url:string = this.baseUrl + '/api';
+noapiurl:string = this.baseUrl;
+errorMessage:string = '';
 
   getProducts(): Observable<ProductModel[]> {
     return this.getAll().pipe(
-      map(products => products.sort((a, b) => b.productId - a.productId))
+      tap((rows) => console.log(`📦 API sent ${rows.length} products`)),   // peek
+      map((rows) => rows                                                    // RxJS map: change the ONE value (the array)
+        .filter((row) => !row.isDeleted)                                    // array filter: drop deleted products
+        .map((row) => this.toProduct(row))                                  // array map: translate each product
+        .sort((a, b) => b.productId - a.productId)),                        // newest first (as before)
+      tap((products) => console.log('✅ First clean product:', products[0])), // peek
     );
   }
 
@@ -60,7 +79,9 @@ refresh$ = this.refreshSource.asObservable();     // the radio (listen only)
   }
 
   getProduct(productId: string): Observable<ProductModel> {
-    return this.getById(productId)
+    return this.getById(productId).pipe(
+      map((row) => this.toProduct(row))   // same translator, so one shape everywhere
+    );
   }
 
 

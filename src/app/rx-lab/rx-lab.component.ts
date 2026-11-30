@@ -1,5 +1,5 @@
 import { Component, OnDestroy, OnInit, inject } from '@angular/core';
-import { of, interval, Subscription } from 'rxjs';
+import {  of, interval, Subscription, map, filter, tap} from 'rxjs';
 import { StockCategoryService } from '../utilities/services/category-stock/category-stock.service';
 /**
  * WHAT: a playground for seeing how observables deliver values.
@@ -46,6 +46,13 @@ export class RxLabComponent implements OnInit, OnDestroy  {
       complete: () => console.log('🌐 HTTP pipe finished, tap OFF by itself'),
     });
     console.log('6. Line after the HTTP subscribe');    
+
+    of(1, 2, 3, 4, 5).pipe(
+      tap((n) => console.log('📷 going in:', n)),     // peek: what enters the line
+      filter((n) => n % 2 === 1),                     // keep only ODD numbers
+      map((n) => n * 10),                             // change: multiply by 10
+      tap((n) => console.log('📷 coming out:', n)),   // peek: what leaves the line
+    ).subscribe((n) => console.log('✅ subscriber got:', n));    
   }
 
   ngOnDestroy(): void {

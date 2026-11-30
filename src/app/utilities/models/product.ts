@@ -12,3 +12,17 @@ export interface ProductModel {
     unitsInStock?: number;
     unitsOnOrder?: number;
 }
+
+export interface ProductApiRow {
+  productId: number;
+  productName: string;
+  supplierID: number;        // ← capital ID, as the API sends it
+  categoryID: number;        // ← capital ID, as the API sends it
+  quantityPerUnit: string;
+  unitPrice: number;
+  unitsInStock: number;
+  unitsOnOrder: number;
+  reorderLevel: number;
+  discontinued: boolean;
+  isDeleted: boolean;
+}
