@@ -1,6 +1,6 @@
 import { Component, OnInit, ViewChild, Inject, DestroyRef, AfterViewInit, inject, OnDestroy, ContentChild, ElementRef } from '@angular/core';
 import { Observable, Subscription } from 'rxjs';
-import { ProductModel } from '../../../utilities/models/product';
+import { ProductModel, ProductApiRow } from '../../../utilities/models/product';
 import { MatPaginator, MatPaginatorModule } from '@angular/material/paginator';
 import { MatSort, MatSortModule } from '@angular/material/sort';
 import { MatTableDataSource, MatTableModule } from '@angular/material/table';
