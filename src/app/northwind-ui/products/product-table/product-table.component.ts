@@ -135,7 +135,8 @@ export class ProductTableComponent implements OnInit, AfterViewInit, OnDestroy {
       switchMap(() => this.getProducts())
     );     
     
-    this.user$.subscribe(user => {
+    this.user$.pipe(takeUntilDestroyed(this.destroyRef)) // auto-unsubscribe when the page closes
+    .subscribe(user => {
         const isAdmin = !!user?.admin;
         this.isAdmin = isAdmin;
 

@@ -1,4 +1,4 @@
-import { Component, ElementRef, inject, input, OnInit } from '@angular/core';
+import { Component, ElementRef, inject, input, OnInit, DestroyRef } from '@angular/core';
 import { Category } from '../../../utilities/models/category';
 import { StockCategoryService } from '../../../utilities/services/category-stock/category-stock.service';
 import { Subscription } from 'rxjs/internal/Subscription';
@@ -21,6 +21,7 @@ import { UserSessionService } from '../../../utilities/services/user-session/use
 import { Authentication } from '../../../utilities/models/authentication';
 import { CategorySale } from '../../../utilities/models/categorySale';
 import { ProductsService } from '../../../utilities/services/product-table/products.service';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
  Chart.register(DoughnutController, ArcElement, Tooltip, Legend);
 
 @Component({
@@ -46,6 +47,7 @@ export class DonutChartComponent implements OnInit {
 private _categoriesService = inject(StockCategoryService);
 private _userSessionService = inject(UserSessionService);
 private _productsService = inject(ProductsService);
+private destroyRef = inject(DestroyRef);
 
 rectWidth = 10;
 max:number = 250;
@@ -178,14 +180,22 @@ ngOnInit() {
     combineLatest([
       this.categorySalesForm.get('category_name')!.valueChanges,
       this.categorySalesForm.get('category_year')!.valueChanges
-    ]).subscribe(([categoryName, year]) => {
+    ])
+    .pipe(
+      takeUntilDestroyed(this.destroyRef)
+    )
+    .subscribe(([categoryName, year]) => {
       if (!categoryName || !year) return;
       this.loadSalesData(categoryName, year);
     });
   }
 
   watchProductSelection(): void {
-    this.categorySalesEditForm.get('category_selections')?.valueChanges.subscribe(value => {
+    this.categorySalesEditForm.get('category_selections')?.valueChanges.pipe(
+      takeUntilDestroyed(this.destroyRef)
+    )
+    .pipe(takeUntilDestroyed(this.destroyRef))
+    .subscribe(value => {
       this.selectedProduct = this.salesData.find(product => product.productId == value);
       if (this.selectedProduct) {
         this.categorySalesEditForm.patchValue({
@@ -278,11 +288,5 @@ ngOnInit() {
         });   
       })
   }
-
-ngOnDestroy(): void {
-  if(this.categoriesList){
-    this.categoriesList.unsubscribe();
-  }
-}
 
 }
