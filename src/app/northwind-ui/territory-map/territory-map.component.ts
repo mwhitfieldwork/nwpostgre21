@@ -66,8 +66,10 @@ export class TerritoryMapComponent implements OnInit{
   };
 
 markers$: Observable<TerritoryMarker[]> = this._service.getEmployeeTerritoryMap().pipe(
+  tap(groups => this.buildEmployeesTable(groups)),
   map(groups => this.buildMarkers(groups)),
   tap(markers => {
+    this.markers = markers;
     const { center, zoom } = this.computeCenterAndZoom(markers);
     this.center = center;
     this.zoom = zoom;
@@ -156,9 +158,7 @@ private buildMarkers(groups: EmployeeTerritoryMap[]): TerritoryMarker[] {
     }
   }
 
-  this.markers = markers;   // replace, never append
-  this.buildEmployeesTable(groups);
-  return this.markers;
+  return markers;
 }
 
 
