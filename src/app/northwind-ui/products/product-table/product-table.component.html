@@ -14,6 +14,18 @@
     </header> -->
     <article class="product-classification">Product Table</article>
     <div class="product-info-container">
+      <!-- Product search: filters the table by name (wired up with RxJS in the next step) -->
+      <mat-form-field appearance="outline" class="product-search" subscriptSizing="dynamic">
+        <mat-icon matPrefix>search</mat-icon>
+        <mat-label>Search products</mat-label>
+        <input matInput [formControl]="searchControl" placeholder="e.g. Chai" autocomplete="off">
+        @if (searchControl.value) {
+          <button matSuffix mat-icon-button type="button" aria-label="Clear search"
+                  (click)="searchControl.setValue('')">
+            <mat-icon>close</mat-icon>
+          </button>
+        }
+      </mat-form-field>      
       <table mat-table [dataSource]="dataSource" matSort class="table-mat mat-elevation-z8">
           <ng-container matColumnDef="select">
                 <th mat-header-cell *matHeaderCellDef class="select-row-tr">

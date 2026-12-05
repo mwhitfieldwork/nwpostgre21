@@ -7,7 +7,7 @@ import { MatTableDataSource, MatTableModule } from '@angular/material/table';
 import {MatDialog, MatDialogRef, MAT_DIALOG_DATA, MatDialogConfig} from '@angular/material/dialog'
 import {FormGroup, FormControl, FormBuilder, Validators, AbstractControl, ValidatorFn, FormArray, ReactiveFormsModule, FormsModule} from '@angular/forms';
 import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
-import { filter, map, startWith, switchMap, take } from 'rxjs/operators';
+import { debounceTime, distinctUntilChanged, filter, map, startWith, switchMap, take, tap } from 'rxjs/operators';
 import { ProductsService } from '../../../utilities/services/product-table/products.service';
 import { ProductTableDetailComponent, ProductDialogData } from "./product-table-detail/product-table-detail.component";
 import { ConfirmDeleteDirective } from '../../../utilities/directives/safe-link/confirmDelete.directive';
@@ -18,6 +18,10 @@ import { AsyncPipe } from '@angular/common';
 import { SelectionModel } from '@angular/cdk/collections';
 import { MatCheckboxChange } from '@angular/material/checkbox';
 import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import { MatIconModule } from '@angular/material/icon';
+import { MatButtonModule } from '@angular/material/button';
 import { ProductInvoice } from '../../../utilities/models/productInvoice';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -38,6 +42,10 @@ import { BreakpointObserver } from '@angular/cdk/layout';
     MatTableModule,
     MatPaginatorModule,
     MatSortModule,
+    MatFormFieldModule,
+    MatInputModule,       
+    MatIconModule,      
+    MatButtonModule, 
     ReactiveFormsModule,
     RouterOutlet,
     RouterLink,
@@ -110,6 +118,9 @@ export class ProductTableComponent implements OnInit, AfterViewInit, OnDestroy {
   isEmailable:boolean = false;
   isAdmin:boolean = false;
 
+  /** The search box's value. nonNullable = reset() goes back to '' (not null). */
+searchControl = new FormControl('', { nonNullable: true });
+
   constructor(
     private _productsService: ProductsService, 
     private router:Router) { 
@@ -121,15 +132,15 @@ export class ProductTableComponent implements OnInit, AfterViewInit, OnDestroy {
 
   ngOnInit(): void {
     this.isLoading = true;
-/**
- * WHAT: products$ delivers the list of products, a fresh list every time refresh$ rings.
- * WHY:  so the table reloads itself after a save or delete, not only when the page opens.
- *       refresh$ is a DOORBELL (plain Subject): it only rings, it holds nothing. A page that
- *       opens late would miss earlier rings, so startWith "rings it once" to load right away.
- *       (A BehaviorSubject is a WHITEBOARD: latecomers see the latest value, no startWith needed.)
- * HOW:  the `| async` pipe in the HTML subscribes when the page opens and unsubscribes when
- *       it closes. refresh$ never finishes on its own, but the async pipe turns it off for us.
- */ 
+    /**
+     * WHAT: products$ delivers the list of products, a fresh list every time refresh$ rings.
+     * WHY:  so the table reloads itself after a save or delete, not only when the page opens.
+     *       refresh$ is a DOORBELL (plain Subject): it only rings, it holds nothing. A page that
+     *       opens late would miss earlier rings, so startWith "rings it once" to load right away.
+     *       (A BehaviorSubject is a WHITEBOARD: latecomers see the latest value, no startWith needed.)
+     * HOW:  the `| async` pipe in the HTML subscribes when the page opens and unsubscribes when
+     *       it closes. refresh$ never finishes on its own, but the async pipe turns it off for us.
+     */ 
     this.products$ = this._productsService.refresh$.pipe(
       startWith(undefined),
       switchMap(() => this.getProducts())
@@ -176,6 +187,23 @@ export class ProductTableComponent implements OnInit, AfterViewInit, OnDestroy {
         takeUntilDestroyed(this.destroyRef)            // auto-unsubscribe when the page closes
       )
       .subscribe(() => this.isChildActive = !!this.route.firstChild);      
+
+      // 1. Teach the table HOW to match: product name only, ignoring upper/lower case
+      this.dataSource.filterPredicate = (row: ProductModel, text: string) =>
+        row.productName.toLowerCase().includes(text);
+
+      // 2. Decide WHEN to filter
+      this.searchControl.valueChanges.pipe(
+        //tap((raw) => console.log('⌨️ key:', raw)),        // peek: fires on EVERY keystroke
+        map((raw) => raw.trim().toLowerCase()),           // "  Cho " → "cho"
+        debounceTime(300),                                // wait until typing pauses for 300 ms
+        distinctUntilChanged(),                           // skip if the text is the same as last time
+        takeUntilDestroyed(this.destroyRef),              // forever pipe → turn off when the page closes (Session 19!)
+      ).subscribe((text) => {
+       // console.log('🔎 filtering for:', text);           // fires once per pause
+        this.dataSource.filter = text;                    // MatTableDataSource does the actual filtering
+        this.dataSource.paginator?.firstPage();           // jump back to page 1 so results are visible
+      });      
   }
 
   ngAfterViewInit(): void {

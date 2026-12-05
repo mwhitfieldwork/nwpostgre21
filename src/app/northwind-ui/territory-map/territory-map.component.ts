@@ -64,7 +64,18 @@ export class TerritoryMapComponent implements OnInit{
       { stylers: [{ saturation: -100 }, { lightness: 10 }] }
     ]
   };
-
+/**
+ * WHAT: markers$ delivers the colored dots for the map: one dot per territory.
+ *       Along the way it also fills the employee table on the side.
+ *
+ * WHY:  Side effects (filling this.employees, this.markers, center and zoom) live in tap,
+ *       so map has ONE job: turn the API's employee groups into map markers.
+ *       buildEmployeesTable's tap goes BEFORE map, because it needs the raw groups;
+ *       after map, the line carries markers instead.
+ *
+ * HOW:  The | async in the HTML turns the tap on when the page opens and off when it
+ *       closes, so there's no leak. The data is one HTTP call: it arrives once and finishes.
+ */
 markers$: Observable<TerritoryMarker[]> = this._service.getEmployeeTerritoryMap().pipe(
   tap(groups => this.buildEmployeesTable(groups)),
   map(groups => this.buildMarkers(groups)),
