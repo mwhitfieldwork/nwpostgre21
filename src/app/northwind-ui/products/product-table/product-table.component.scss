@@ -107,6 +107,23 @@ td .icon-btn {          // "an icon-btn inside a table cell" beats a plain `butt
   border: 0;
 }
 
+// Search box: a sensible width, lined up with the table, with breathing room below
+.product-search {
+  width: 100%;
+  max-width: 360px;      // don't stretch across the whole page on desktop
+  margin: 25px 0 12px;     // space between the box and the table
+
+  mat-icon[matPrefix] {
+    margin: 0 4px 0 12px;
+    color: #6b7280;      // soft grey, so the icon doesn't shout
+  }
+}
+
+// Phones: full width
+@media (max-width: 768px) {
+  .product-search { max-width: none; }
+}
+
 /* Mobile hiding rules stay fine */
 @media screen and (max-width:595px){
   .main-wrapper {
