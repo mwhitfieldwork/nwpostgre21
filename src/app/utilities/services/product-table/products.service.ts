@@ -1,6 +1,6 @@
 import { Inject, inject, Injectable } from '@angular/core';
 import { Observable, of, BehaviorSubject, throwError, Subject } from 'rxjs';
-import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import { catchError, tap, map, take } from 'rxjs/operators'
 import { ProductModel, ProductApiRow } from '../../../utilities/models/product';
 import { environment } from '../../../../environments/environment';
@@ -136,6 +136,21 @@ errorMessage:string = '';
       tap(() => this.notifyProductsChanged())   // delete worked, so reload the table
     );
   } 
+
+  /**
+   * WHAT: asks the API for products whose name contains `name`.
+   * WHY:  the search box now asks the server instead of filtering in the browser.
+   * HOW:  HttpParams builds "?name=cho" safely (spaces and symbols get encoded),
+   *       then the same toProduct translator as getProducts() cleans each row.
+   */
+  searchProducts(name: string): Observable<ProductModel[]> {
+  const params = new HttpParams().set('name', name);
+  return this._http
+    .get<ProductApiRow[]>(`${this.url}/Product/search`, { params })
+    .pipe(
+      map((rows) => rows.map((row) => this.toProduct(row))),   // RxJS map → array map (Session 18)
+    );
+  }
 
   /**
    * Says "products changed!" into the microphone.

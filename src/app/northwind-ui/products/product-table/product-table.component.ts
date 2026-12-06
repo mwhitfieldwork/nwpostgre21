@@ -1,5 +1,5 @@
 import { Component, OnInit, ViewChild, Inject, DestroyRef, AfterViewInit, inject, OnDestroy, ContentChild, ElementRef } from '@angular/core';
-import { Observable, Subscription } from 'rxjs';
+import { Observable, of, Subscription } from 'rxjs';
 import { ProductModel, ProductApiRow } from '../../../utilities/models/product';
 import { MatPaginator, MatPaginatorModule } from '@angular/material/paginator';
 import { MatSort, MatSortModule } from '@angular/material/sort';
@@ -7,7 +7,7 @@ import { MatTableDataSource, MatTableModule } from '@angular/material/table';
 import {MatDialog, MatDialogRef, MAT_DIALOG_DATA, MatDialogConfig} from '@angular/material/dialog'
 import {FormGroup, FormControl, FormBuilder, Validators, AbstractControl, ValidatorFn, FormArray, ReactiveFormsModule, FormsModule} from '@angular/forms';
 import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
-import { debounceTime, distinctUntilChanged, filter, map, startWith, switchMap, take, tap } from 'rxjs/operators';
+import { catchError, debounceTime, distinctUntilChanged, filter, map, startWith, switchMap, take, tap } from 'rxjs/operators';
 import { ProductsService } from '../../../utilities/services/product-table/products.service';
 import { ProductTableDetailComponent, ProductDialogData } from "./product-table-detail/product-table-detail.component";
 import { ConfirmDeleteDirective } from '../../../utilities/directives/safe-link/confirmDelete.directive';
@@ -192,9 +192,9 @@ searchControl = new FormControl('', { nonNullable: true });
       this.dataSource.filterPredicate = (row: ProductModel, text: string) =>
         row.productName.toLowerCase().includes(text);
 
-      // 2. Decide WHEN to filter
+      /* 2. Filtering in Agnular alone (no API) → the table's dataSource does the actual filtering. The search box
       this.searchControl.valueChanges.pipe(
-        //tap((raw) => console.log('⌨️ key:', raw)),        // peek: fires on EVERY keystroke
+        //tap((raw) => console.log('⌨️ key:', raw)),      // peek: fires on EVERY keystroke
         map((raw) => raw.trim().toLowerCase()),           // "  Cho " → "cho"
         debounceTime(300),                                // wait until typing pauses for 300 ms
         distinctUntilChanged(),                           // skip if the text is the same as last time
@@ -203,6 +203,30 @@ searchControl = new FormControl('', { nonNullable: true });
        // console.log('🔎 filtering for:', text);           // fires once per pause
         this.dataSource.filter = text;                    // MatTableDataSource does the actual filtering
         this.dataSource.paginator?.firstPage();           // jump back to page 1 so results are visible
+      }); 
+      */
+      
+    /**
+     * WHAT: searches products on the API as the user types.
+     * WHY:  debounceTime + distinctUntilChanged cut how many requests START;
+     *       switchMap CANCELS a request that's still running when a newer search arrives,
+     *       so a slow old answer can never overwrite a newer one.
+     * HOW:  valueChanges never finishes, so takeUntilDestroyed turns it off when the page closes.
+     */
+      this.searchControl.valueChanges.pipe(
+        map((raw) => raw.trim()),                         // the API ignores case, so no lowercase needed
+        debounceTime(300),
+        distinctUntilChanged(),
+        tap((text) => console.log('🔎 searching API for:', text)),
+        switchMap((text) =>                               // new text → drop the old request, start a new one
+          this._productsService.searchProducts(text).pipe(
+            catchError(() => of([]))                      // one failed search must not kill the search box
+          )
+        ),
+        takeUntilDestroyed(this.destroyRef),
+      ).subscribe((products) => {
+        this.dataSource.data = products;                  // the table shows the API's answer
+        this.dataSource.paginator?.firstPage();
       });      
   }
 
