@@ -14,6 +14,13 @@
     </header> -->
     <article class="product-classification">Product Table</article>
     <div class="product-info-container">
+      @if (loadError) {
+        <!-- role="alert": screen readers announce it right away (Session 16) -->
+        <div class="load-error" role="alert">
+          <span>{{ loadError }}</span>
+          <button mat-stroked-button type="button" (click)="retryLoad()">Try again</button>
+        </div>
+      }      
       <!-- Product search: filters the table by name (wired up with RxJS in the next step) -->
       <mat-form-field appearance="outline" class="product-search" subscriptSizing="dynamic">
         <mat-icon matPrefix>search</mat-icon>

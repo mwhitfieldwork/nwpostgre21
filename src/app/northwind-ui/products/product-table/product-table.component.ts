@@ -1,5 +1,5 @@
 import { Component, OnInit, ViewChild, Inject, DestroyRef, AfterViewInit, inject, OnDestroy, ContentChild, ElementRef } from '@angular/core';
-import { Observable, of, Subscription } from 'rxjs';
+import { Observable, of, Subscription, retry } from 'rxjs';
 import { ProductModel, ProductApiRow } from '../../../utilities/models/product';
 import { MatPaginator, MatPaginatorModule } from '@angular/material/paginator';
 import { MatSort, MatSortModule } from '@angular/material/sort';
@@ -7,7 +7,7 @@ import { MatTableDataSource, MatTableModule } from '@angular/material/table';
 import {MatDialog, MatDialogRef, MAT_DIALOG_DATA, MatDialogConfig} from '@angular/material/dialog'
 import {FormGroup, FormControl, FormBuilder, Validators, AbstractControl, ValidatorFn, FormArray, ReactiveFormsModule, FormsModule} from '@angular/forms';
 import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
-import { catchError, debounceTime, distinctUntilChanged, filter, map, startWith, switchMap, take, tap } from 'rxjs/operators';
+import { catchError, debounceTime, distinctUntilChanged, filter, map, startWith, switchMap, take, tap, finalize } from 'rxjs/operators';
 import { ProductsService } from '../../../utilities/services/product-table/products.service';
 import { ProductTableDetailComponent, ProductDialogData } from "./product-table-detail/product-table-detail.component";
 import { ConfirmDeleteDirective } from '../../../utilities/directives/safe-link/confirmDelete.directive';
@@ -97,7 +97,7 @@ export class ProductTableComponent implements OnInit, AfterViewInit, OnDestroy {
 
   isLoading: boolean = false;
   isChildActive: boolean = false;
-
+  loadError = '';   // friendly message when products can't load
 
   displayedColumns!: string[]
 
@@ -140,11 +140,23 @@ searchControl = new FormControl('', { nonNullable: true });
      *       (A BehaviorSubject is a WHITEBOARD: latecomers see the latest value, no startWith needed.)
      * HOW:  the `| async` pipe in the HTML subscribes when the page opens and unsubscribes when
      *       it closes. refresh$ never finishes on its own, but the async pipe turns it off for us.
+     * ERRORS: retry(1) tries once more; catchError shows loadError + an empty table;
+     *       finalize ALWAYS hides the spinner. All inside switchMap, so refresh$ survives a failure.
      */ 
     this.products$ = this._productsService.refresh$.pipe(
       startWith(undefined),
-      switchMap(() => this.getProducts())
-    );     
+      tap(() => this.loadError = ''),               // new load → clear any old message
+      switchMap(() =>
+        this.getProducts().pipe(
+          retry(1),                                  // 1. failed? try once more
+          catchError(() => {                         // 2. still failed? say so, show an empty table
+            this.loadError = "We couldn't load products right now. Please try again.";
+            return of([] as ProductModel[]);
+          }),
+          finalize(() => this.isLoading = false),    // 3. ALWAYS hide the spinner at the end
+        )
+      )
+    );    
     
     this.user$.pipe(takeUntilDestroyed(this.destroyRef)) // auto-unsubscribe when the page closes
     .subscribe(user => {
@@ -232,7 +244,6 @@ searchControl = new FormControl('', { nonNullable: true });
 
   ngAfterViewInit(): void {
     this.productsList = this.products$.subscribe(data => {
-      this.isLoading = false;
       this.dataSource.data = data;
     });
   }
@@ -303,33 +314,39 @@ private openProductDialog(data: ProductDialogData): void {
  
   addRating(products:ProductModel[]):void {
   }
-/**
- * Runs after the user confirms a delete (through the confirmDelete directive).
- *
- * 1. Asks the API to delete the product (async, so the answer comes later).
- * 2. On success: the service already told the table to reload (refresh$),
- *    so here we just show a message and remove it from the invoice list.
- * 3. On failure: show an error message. Nothing is removed.
- */
-deleteProduct(product: ProductModel) {
-  this._productsService.deleteProduct(product.productId).subscribe({
-    next: () => {
-      // If it was ticked for the invoice, take it off that list too.
-      this.removeFromEmailList(product);
-      this.snackbar.open(`${product.productName} was deleted.`, 'OK', {
-        duration: 3000,
-        panelClass: 'grit-snackbar-success'
-      });
-    },
-    error: err => {
-      console.error('Delete failed', err);
-      this.snackbar.open(`Couldn't delete ${product.productName}. Please try again.`, 'OK', {
-        duration: 4000,
-        panelClass: 'grit-snackbar-warning'
-      });
-    }
-  });
-}
+
+  /** Rings the refresh$ doorbell, so products$ loads again (it runs the same pipe from Step 2). */
+  retryLoad(): void {
+    this.isLoading = true;
+    this._productsService.notifyProductsChanged();
+  }
+  /**
+   * Runs after the user confirms a delete (through the confirmDelete directive).
+   *
+   * 1. Asks the API to delete the product (async, so the answer comes later).
+   * 2. On success: the service already told the table to reload (refresh$),
+   *    so here we just show a message and remove it from the invoice list.
+   * 3. On failure: show an error message. Nothing is removed.
+   */
+  deleteProduct(product: ProductModel) {
+    this._productsService.deleteProduct(product.productId).subscribe({
+      next: () => {
+        // If it was ticked for the invoice, take it off that list too.
+        this.removeFromEmailList(product);
+        this.snackbar.open(`${product.productName} was deleted.`, 'OK', {
+          duration: 3000,
+          panelClass: 'grit-snackbar-success'
+        });
+      },
+      error: err => {
+        console.error('Delete failed', err);
+        this.snackbar.open(`Couldn't delete ${product.productName}. Please try again.`, 'OK', {
+          duration: 4000,
+          panelClass: 'grit-snackbar-warning'
+        });
+      }
+    });
+  }
 
   addToEmailList(selectedProduct: ProductModel) {
     this.productInvoiceList = [...this.productInvoiceList, selectedProduct];
