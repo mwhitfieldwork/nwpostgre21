@@ -1,5 +1,5 @@
 import { Component, OnInit, ViewChild, Inject, DestroyRef, AfterViewInit, inject, OnDestroy, ContentChild, ElementRef } from '@angular/core';
-import { Observable, of, Subscription, retry } from 'rxjs';
+import { Observable, of, Subscription, retry, Subject } from 'rxjs';
 import { ProductModel, ProductApiRow } from '../../../utilities/models/product';
 import { MatPaginator, MatPaginatorModule } from '@angular/material/paginator';
 import { MatSort, MatSortModule } from '@angular/material/sort';
@@ -7,7 +7,7 @@ import { MatTableDataSource, MatTableModule } from '@angular/material/table';
 import {MatDialog, MatDialogRef, MAT_DIALOG_DATA, MatDialogConfig} from '@angular/material/dialog'
 import {FormGroup, FormControl, FormBuilder, Validators, AbstractControl, ValidatorFn, FormArray, ReactiveFormsModule, FormsModule} from '@angular/forms';
 import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
-import { catchError, debounceTime, distinctUntilChanged, filter, map, startWith, switchMap, take, tap, finalize } from 'rxjs/operators';
+import { catchError, debounceTime, distinctUntilChanged, filter, map, startWith, switchMap, take, tap, finalize, exhaustMap } from 'rxjs/operators';
 import { ProductsService } from '../../../utilities/services/product-table/products.service';
 import { ProductTableDetailComponent, ProductDialogData } from "./product-table-detail/product-table-detail.component";
 import { ConfirmDeleteDirective } from '../../../utilities/directives/safe-link/confirmDelete.directive';
@@ -73,7 +73,10 @@ export class ProductTableComponent implements OnInit, AfterViewInit, OnDestroy {
   //paginator!: MatPaginator;
   
   @ContentChild('h1') title!: ElementRef<HTMLElement>;
-
+  // WHAT: a doorbell for the Get Invoice Email button.
+  // WHY:  every click rings it; the listener in ngOnInit decides which rings reach the API.
+  // HOW:  getEmailInvoice() calls .next(ids); exhaustMap ignores rings while an email is sending.
+  private invoiceClick$ = new Subject<number[]>();
   private rowFactory = inject(RowDisplayFactory);
   private _userSessionService = inject(UserSessionService);
   private snackbar = inject(MatSnackBar);
@@ -204,7 +207,7 @@ searchControl = new FormControl('', { nonNullable: true });
       this.dataSource.filterPredicate = (row: ProductModel, text: string) =>
         row.productName.toLowerCase().includes(text);
 
-      /* 2. Filtering in Agnular alone (no API) → the table's dataSource does the actual filtering. The search box
+      /* 2. Filtering in Angular(no API) → the table's dataSource does the actual filtering. The search box
       this.searchControl.valueChanges.pipe(
         //tap((raw) => console.log('⌨️ key:', raw)),      // peek: fires on EVERY keystroke
         map((raw) => raw.trim().toLowerCase()),           // "  Cho " → "cho"
@@ -239,7 +242,37 @@ searchControl = new FormControl('', { nonNullable: true });
       ).subscribe((products) => {
         this.dataSource.data = products;                  // the table shows the API's answer
         this.dataSource.paginator?.firstPage();
-      });      
+      });     
+      
+
+  // exhaustMap = an elevator call button.
+  //   - The first click starts the request (the elevator is coming).
+  //   - Clicks WHILE the request is running are thrown away (not queued).
+  //   - Once the request finishes, the next click is accepted again.
+  //
+  // Compared with switchMap (product search, Session 22):
+  //   switchMap   -> a new value CANCELS the old request; the NEWEST wins.
+  //                  Good for search: we want the latest text.
+  //   exhaustMap  -> a new value is IGNORED while busy; the FIRST wins.
+  //                  Good for a send button: one click = one email, no duplicates.
+  //
+  // Order matters:
+  //   The 🔔 tap sits BEFORE exhaustMap, so it sees every click.
+  //   The 📧 tap sits INSIDE exhaustMap, so it only runs for requests that were allowed through.
+  //     
+    this.invoiceClick$.pipe(
+      tap(ids => console.log('🔔 click', ids)),
+      exhaustMap(ids =>
+        this._productsService.createProductInvoice(ids).pipe(
+          tap(() => console.log('📧 sent')),
+          catchError(err => {
+            console.error('Invoice failed', err);
+            return of(null);
+          })
+        )
+      ),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe();      
   }
 
   ngAfterViewInit(): void {
@@ -357,11 +390,7 @@ private openProductDialog(data: ProductDialogData): void {
     const productIds = this.productInvoiceList.map(p => p.productId);
     if (!productIds.length) return;
 
-    this._productsService.createProductInvoice(productIds).subscribe({
-      next: res => { // console.log(res.message);
-      },
-      error: err => console.error('Invoice failed', err)
-    });
+     this.invoiceClick$.next(productIds);
   }
 
 
