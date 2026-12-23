@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, EventEmitter, inject, OnInit, OnDestroy, Output } from '@angular/core';
+import { AfterViewInit, Component, EventEmitter, inject, OnInit, OnDestroy, Output, DestroyRef } from '@angular/core';
 import { FormBuilder, FormGroup, FormArray, Validators, FormControl, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 
@@ -6,8 +6,8 @@ import { ProductModel } from '../../../../utilities/models/product';
 import { ProductsService }from '../../../../utilities/services/product-table/products.service';
 
 import { Category } from '../../../../utilities/models/category';
-import { fromEvent, Observable, Subject, throwError } from 'rxjs';
-import { catchError, map, takeUntil } from 'rxjs/operators';
+import { forkJoin, fromEvent, Observable, of, Subject, throwError } from 'rxjs';
+import { catchError, finalize, map, takeUntil } from 'rxjs/operators';
 import { CommonModule, Location } from '@angular/common';
 import { StockCategoryService } from '../../../../utilities/services/category-stock/category-stock.service';
 import { MatSelectModule } from '@angular/material/select';
@@ -15,6 +15,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { notBlank, positiveNumber,reorderNotAboveStock } from '../../../../utilities/validators/custom.validator';
 import { MAT_DIALOG_DATA, MatDialogRef, MatDialogModule } from '@angular/material/dialog';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 /** What the products page passes in when it opens this form as a dialog. No productId = Add. */
 export interface ProductDialogData {
@@ -43,15 +44,30 @@ export class ProductTableDetailComponent implements OnInit, OnDestroy {
   isEdit!:boolean;
   productId!:string;
   updateProduct!:ProductModel;
-  categories!:Category[];
-  categories$!:Observable<Category[]>;
+  categories:Category[] = [];
+// A PIPE that will deliver the list of categories.
+//   categories$          → the $ at the end is a naming habit meaning "this is an observable"
+//   Observable<Category[]> → when it delivers, you get an array of Category objects
+//   !                    → "trust me, TypeScript, this gets a value before it's used"
+//                          (it was set in ngOnInit: this.categories$ = this.getCategories())
+// The HTML's `| async` used to subscribe to it and hand the list to the dropdown.
+// categories$!: Observable<Category[]>;
+
   private _categoryService = inject(StockCategoryService)
   // optional: true → when opened as a PAGE these don't exist, so we get null instead of an error.
   private dialogRef = inject<MatDialogRef<ProductTableDetailComponent> | null>(MatDialogRef, { optional: true });
   private dialogData = inject<ProductDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+
+  // OLD-STYLE "OFF SWITCH" for subscriptions (the pattern from before takeUntilDestroyed).
+  // WHAT: a Subject that holds nothing (<void>). It only exists to be rung once.
+  // HOW:  streams add .pipe(takeUntil(this.destroy$)), meaning "keep going UNTIL destroy$ rings".
+  //       Then ngOnDestroy rings it:  this.destroy$.next(); this.destroy$.complete();
+  //       and every stream listening for it shuts off.
+  // NOW:  takeUntilDestroyed(this.destroyRef) does the same job automatically,
+  //       with no Subject and no ngOnDestroy needed.
   private destroy$ = new Subject<void>();
 
- // @Output() closeDialog = new EventEmitter<boolean>();
+  private destroyRef = inject(DestroyRef);
 
   constructor(private fb:FormBuilder,
               private route:ActivatedRoute,
@@ -79,7 +95,7 @@ export class ProductTableDetailComponent implements OnInit, OnDestroy {
       this.isEdit = this.route.snapshot.queryParamMap.get('isEdit') === 'true';
     }
 
-    this.categories$ = this.getCategories();
+    //this.categories$ = this.getCategories();//replaced by the forkjoin below, which loads the product at the same time as the categories.
     this.productForm = this.fb.group({
       productname:['', [Validators.required, notBlank()]],
       unitPrice:['', [Validators.required, positiveNumber()]],
@@ -98,7 +114,8 @@ export class ProductTableDetailComponent implements OnInit, OnDestroy {
     });
 
     if(this.isEdit){
-      this.callExistingProduct();
+      this.loadFormData();
+      //this.callExistingProduct();// replaced by the forkjoin below, which loads the product at the same time as the categories.
     }
   }
   
@@ -193,5 +210,42 @@ export class ProductTableDetailComponent implements OnInit, OnDestroy {
       this.router.navigate(['/products']);
     }
   } 
+
+  /**
+   * WHAT: loads everything the form needs (categories, plus the product when editing),
+   *       then fills the form ONCE when every answer is in.
+   * WHY:  the two requests don't need each other, so they can run at the same time.
+   *       forkJoin waits for BOTH, so the form never fills before the category list exists.
+   * HOW:  forkJoin({ ... }) starts all the requests together and gives back one object
+   *       with every answer, under the same names.
+   *       CHAIN or RUN TOGETHER?  needs the 1st answer → switchMap;  independent → forkJoin.
+   * NOTE: if ANY request fails, forkJoin fails as a whole (no half-filled form).
+   */
+  loadFormData() {
+    console.time('⏱ form load');
+    forkJoin({
+      categories: this.getCategories(),
+      product: this.isEdit ? this._productsService.getProduct(this.productId) : of(null),
+    }).pipe(
+      finalize(() => console.timeEnd('⏱ form load')),   // runs on success OR failure
+      takeUntilDestroyed(this.destroyRef),               // dialog closed early → cancel the requests
+    ).subscribe({
+      next: ({ categories, product }) => {
+        this.categories = categories;
+        if (product) {
+          this.ratedProduct = product;
+          this.productForm.patchValue({                  // fill several fields in one call
+            productname: product.productName,
+            quantity: product.quantityPerUnit,
+            unitsInStock: product.unitsInStock,
+            unitPrice: product.unitPrice,
+            category: product.categoryId,
+            reorderLevel: product.reorderLevel ?? 0,
+          });
+        }
+      },
+      error: err => this.errorMessage = err?.message ?? 'Failed to load the form',
+    });
+  }  
 }
 

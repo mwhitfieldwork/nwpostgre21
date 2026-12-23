@@ -144,11 +144,27 @@ export class DashComponent implements OnInit {
     this.candleDateRange = this.atLeastOneYear(dateRange);    
   }   
 
+  // WHAT: Loads the sales rows for the picked date range and turns them into
+  //       the numbers the dashboard cards show (total, this month, top categories...).
+  // WHY:  The cards need one ready-made summary object, not raw rows.
+  // HOW:  One request, with a backup request only if the first comes back empty.
+  //
+  // CHAIN or RUN TOGETHER? (rule of thumb)
+  //   - The 2nd request NEEDS the 1st answer      → chain them      (switchMap)
+  //   - The requests DON'T need each other        → run together    (forkJoin)
+  //   Here the backup (getAllSales) only runs if the first answer is empty,
+  //   so it depends on the first answer → switchMap is the right choice.
   loadSalesOverview(): Observable<SalesOverview>{
     return this._dashService
       .getSalesByDateRangeNoCache(this.beginningDate.toISOString(), this.endingDate.toISOString())
       .pipe(
+        // CHAIN: wait for the date-range answer first.
+        // Rows found → keep them (of(rows)). None → ask for ALL sales instead.
+        // This can't be a forkJoin: we don't know if we need getAllSales
+        // until the first answer arrives.
         switchMap(rows => rows.length ? of(rows) : this._dashService.getAllSales()),
+
+        // Runs ONCE on the whole array (RxJS map), and builds the summary.
         map(rows => {
           const months = rows.map(r => r.orderDate.slice(0, 7));
           const latestMonth = months.reduce((max, m) => (m > max ? m : max), '');
@@ -170,11 +186,15 @@ export class DashComponent implements OnInit {
             .sort((a, b) => b.sales - a.sales)
             .slice(0, 3);
 
+          // TODO (carryover): this adds up the UNIT PRICES of only the first 20 rows,
+          // not real sales. Check what the card is supposed to show.
           const overallSales =  rows
             .slice(0, 20)                    
             .map(r => r.unitPrice)           
             .reduce((sum, price) => sum + price, 0);  
 
+          // TODO (carryover): Math.random() shuffles the rows, so this picks
+          // 3 RANDOM rows, not the top 3. Sort by quantity (or lineTotal) instead.
           const topUnits = [...rows]
           .sort(() => Math.random() - 0.5)
           .slice(0, 3)
@@ -201,6 +221,8 @@ export class DashComponent implements OnInit {
             topUnits
           };
         }),
+
+        // If either request fails, show empty cards instead of breaking the dashboard.
         catchError(err => {
           console.error('Overview failed to load', err);
           return of({ total: 0, 
@@ -211,7 +233,7 @@ export class DashComponent implements OnInit {
             topUnits:[] });
         })
       );
-  }  
+  }
 
 }
 
