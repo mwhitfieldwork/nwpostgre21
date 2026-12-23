@@ -71,7 +71,8 @@
             <mat-label>Select Product</mat-label>
             <mat-select formControlName="category">
               <mat-option value="">Select Product</mat-option>
-              @for(category of categories$ | async; track category.categoryId; let i = $index) {
+              <!-- @for(category of categories$ | async; track category.categoryId; let i = $index) { -->
+              @for(category of categories; track category.categoryId; let i = $index) {  
                 <mat-option [value]="category.categoryId">
                   {{ category.categoryName}}
                 </mat-option>
