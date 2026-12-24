@@ -83,7 +83,8 @@ export class DashComponent implements OnInit {
   
   //the type for this property can only be one of the three 
   //specified union types
-  currentStatus!: 'online' | 'offline'| 'unknown' 
+  currentStatus!: 'online' | 'offline'| 'unknown'
+  chartView: 'growth' | 'category' = 'growth'; 
   overview$!: Observable<SalesOverview>;
 
   constructor() {}

@@ -16,7 +16,7 @@ import { ChartData, ChartOptions, ChartType,
   Tooltip,
   Legend
  } from 'chart.js'; 
-import { combineLatest } from 'rxjs';
+import { catchError, combineLatest, filter, of, startWith, switchMap, tap } from 'rxjs';
 import { UserSessionService } from '../../../utilities/services/user-session/user-session.service';
 import { Authentication } from '../../../utilities/models/authentication';
 import { CategorySale } from '../../../utilities/models/categorySale';
@@ -49,22 +49,10 @@ private _userSessionService = inject(UserSessionService);
 private _productsService = inject(ProductsService);
 private destroyRef = inject(DestroyRef);
 
-rectWidth = 10;
-max:number = 250;
+
+
 maxHeight = 0;
-dimensions!: DOMRect;
-outerPadding= 50;
-padding = 0;
-bandwidth= 0;
-bandwidthCoef = 0.4; //bandwidth coefficient, how wide each bar is
-left = 80; right=80; bottom =30 ;top=15;
-innerHeight!:number;
-innerWidth!:number;
-
-
 categories: Category[] = [];//sales by category
-categoriesList!:Subscription;
-categorySalesList!:Subscription;
 categoryName:string = "";
 
 categorySalesForm!: FormGroup;
@@ -74,7 +62,7 @@ data:number[] = [185,100, 50, 75, 200,125,80,65];
 xlabels:string[] = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 xFullLabels:string[] = [];
 salesData: CategorySale[] = [];
-ylabels:number[] =[0, 50, 100, this.max].reverse();
+
 isEditable:boolean = false;
 selectedProduct?:CategorySale;
 maxDataValue?: number;
@@ -175,21 +163,6 @@ ngOnInit() {
       });
     });
   }
-
-  watchCategoryFilters(): void {
-    combineLatest([
-      this.categorySalesForm.get('category_name')!.valueChanges,
-      this.categorySalesForm.get('category_year')!.valueChanges
-    ])
-    .pipe(
-      takeUntilDestroyed(this.destroyRef)
-    )
-    .subscribe(([categoryName, year]) => {
-      if (!categoryName || !year) return;
-      this.loadSalesData(categoryName, year);
-    });
-  }
-
   watchProductSelection(): void {
     this.categorySalesEditForm.get('category_selections')?.valueChanges.pipe(
       takeUntilDestroyed(this.destroyRef)
@@ -206,37 +179,56 @@ ngOnInit() {
     });
   }
 
+  /**
+ // combineLatest gives me the latest category AND year whenever EITHER one changes,
+//   once both have a first value. (The "both" rule is only needed ONCE, at the start;
+//   patchValue sets both defaults, and startWith is the safety net.)
+//   After that, changing just ONE dropdown is enough: it's paired with the other's latest value.
+//
+// switchMap turns each [category, year] pair into a request. If the filters change
+//   while a request is STILL RUNNING, it cancels that one. If the data already arrived,
+//   there's nothing to cancel and the new request just starts.
+//   Result: only the newest answer ever reaches the chart.
+//      Forever inputs (valueChanges) → takeUntilDestroyed turns it off when the tab switches away.
+ */
+  watchCategoryFilters(): void {
+    const nameCtrl = this.categorySalesForm.get('category_name')!;
+    const yearCtrl = this.categorySalesForm.get('category_year')!;
 
-  loadSalesData(categoryName: string, year: string): void {
-  this._categoriesService.getSalesByCategory(categoryName, year)
-    .subscribe(sales => {
-      this.salesData = sales;
-
-      this.data = sales
-        .map(x => Number(x.totalPurchase) * .025)
-        .slice(0, 5);
-
-      this.xlabels = sales
-        .map(x => x.productName.length > 3
-          ? x.productName
-          : x.productName
+    combineLatest([ // gives the LATEST value of BOTH filters on every change.
+      nameCtrl.valueChanges.pipe(startWith(nameCtrl.value)), //gives each filter a first value right away. Without it, combineLatest
+      yearCtrl.valueChanges.pipe(startWith(yearCtrl.value)),
+    ]).pipe(
+      filter(([name, year]) => !!name && !!year),            // skip until both have a value
+      tap(([name, year]) => console.log('🍩 filters:', name, year)),
+      switchMap(([name, year]) => //cancels an old request if the filters change again 
+        this._categoriesService.getSalesByCategory(name, year).pipe(
+          catchError(() => of([] as CategorySale[]))          // one failed load must not kill the filters
         )
-        .slice(0, 5);
+      ),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(sales => this.applySales(sales));
+  }
 
-      this.maxHeight = Math.max(...this.data);
-      //const total = this.data.reduce((sum, n) => sum + n, 0);
-      const avg = this.data.reduce((s, n) => s + n, 0) / this.data.length;
-      this.percentage = Math.round((avg / this.maxHeight) * 100);
-      this.xFullLabels = sales.map(x => x.productName);
+  // Used after a product is renamed in update(): reload with the current filters.
+  loadSalesData(categoryName: string, year: string): void {
+    this._categoriesService.getSalesByCategory(categoryName, year)
+      .subscribe(sales => this.applySales(sales));
+  }
 
-      // console.log(this.percentage, '% -------- percent')
-
-      this.displayData();
-    });
+  // Turns the sales rows into chart data. (The old loadSalesData body, minus the request.)
+  applySales(sales: CategorySale[]): void {
+    this.salesData = sales;
+    this.data = sales.map(x => Number(x.totalPurchase) * .025).slice(0, 5);
+    this.xlabels = sales.map(x => x.productName).slice(0, 5);
+    this.maxHeight = Math.max(...this.data);
+    const avg = this.data.reduce((s, n) => s + n, 0) / this.data.length;
+    this.percentage = Math.round((avg / this.maxHeight) * 100);
+    this.xFullLabels = sales.map(x => x.productName);
+    this.displayData();
   }
 
   displayData(): void {
-
     // Reassign the whole object so Angular detects the change
     this.donutChartData = {
       labels: [...this.xlabels],
