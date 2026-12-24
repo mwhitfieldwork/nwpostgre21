@@ -4,15 +4,6 @@
   </div>
 }@else {
   <div class="sales-shell">
-        @if((user$ | async)?.admin){
-          <div class="edit-categories">
-            <button  class="btn btn-primary" 
-            (click)="editCategoriesGraphViewToggle()">Graphs</button>
-              <button class="btn btn-secondary"  
-              (click)="editCategoriesEditableToggle()">Edit</button>
-          </div>
-        }
-
         @if(!isEditable){
           <form [formGroup]="categorySalesForm" class="donut-controls">
             <mat-form-field appearance="fill" class="field">

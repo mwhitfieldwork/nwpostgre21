@@ -41,11 +41,26 @@
     <section class="detail-information row">
         <div class="col">
             <mat-card class="p-3 mb-4">
+                <!-- Two text tabs: which chart shows in this card -->
+                <div class="chart-tabs" role="tablist" aria-label="Chart view">
+                <button type="button" role="tab"
+                        [attr.aria-selected]="chartView === 'growth'"
+                        [class.active]="chartView === 'growth'"
+                        (click)="chartView = 'growth'">Growth</button>
+                <button type="button" role="tab"
+                        [attr.aria-selected]="chartView === 'category'"
+                        [class.active]="chartView === 'category'"
+                        (click)="chartView = 'category'">By category</button>
+                </div>
+
                 <article class="chart">
-                    <app-line-chart 
+                @if (chartView === 'growth') {
+                    <app-line-chart
                     [beginningDate]="beginningDate"
-                    [endingDate]="endingDate"
-                    ></app-line-chart>
+                    [endingDate]="endingDate"></app-line-chart>
+                } @else {
+                    <app-donut-chart></app-donut-chart>
+                }
                 </article>
             </mat-card>         
         </div>
